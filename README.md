@@ -35,11 +35,13 @@ python sentinela.py --input sample_auth_events.jsonl `
 |---|---|
 | `AUTH-001` | Falhas de login para a mesma conta e origem acima do limiar na janela. |
 | `AUTH-002` | Tentativas de uma origem contra várias contas na janela (possível password spraying). |
-| `AUTH-003` | Login bem-sucedido após o número configurado de falhas recentes da mesma conta e origem. |
+| `AUTH-003` | Login bem-sucedido após o limiar configurado de falhas recentes da mesma conta e origem, dentro de uma sequência. |
 | `AUTH-004` | Tentativa ou sucesso de login em conta marcada como desativada. |
 | `AUTH-005` | Falhas de MFA para a mesma conta e origem acima do limiar na janela. |
 
 Na regra `AUTH-004`, tentativa com falha gera severidade média; login bem-sucedido gera severidade alta.
+
+Na regra `AUTH-003`, cada login bem-sucedido encerra a sequência de autenticação daquela conta e origem. Se houver falhas suficientes dentro da janela configurada, o sucesso gera um alerta com essas falhas como evidência. As falhas anteriores não são reutilizadas por sucessos posteriores; uma nova sequência exige novas falhas após o sucesso anterior. Mesmo quando não há falhas suficientes para alertar, o sucesso encerra a sequência.
 
 O relatório JSON inclui versão do esquema e das regras, limiares, horário da análise, SHA-256 do arquivo de entrada, limitações declaradas e os eventos que sustentam cada alerta. Cada evidência registra o número da linha e o ID do evento (ou um ID derivado da linha), o timestamp original e o timestamp normalizado em UTC. O CSV contém uma linha `metadata` com metadados em JSON e uma linha `alert` por alerta, com as respectivas evidências. Se nenhum alerta for encontrado, a linha de metadados continua presente.
 

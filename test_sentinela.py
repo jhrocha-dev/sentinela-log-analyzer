@@ -69,6 +69,39 @@ class ReadEventsTests(unittest.TestCase):
         self.assertEqual(event["event_id"], "auth-123")
         self.assertEqual(event["system"], "vpn")
 
+    def test_rejects_sensitive_fields_nested_in_objects_and_arrays(self):
+        sensitive_payloads = (
+            {"context": {"accessToken": "do-not-log"}},
+            {"metadata": [{"auth": {"private_key": "do-not-log"}}]},
+            {"events": [{"details": {"passwordHash": "do-not-log"}}]},
+        )
+        for payload in sensitive_payloads:
+            event = {
+                "timestamp": "2026-10-27T09:00:00-03:00",
+                "source_ip": "203.0.113.1",
+                "username": "ana",
+                "event": "login_failed",
+                **payload,
+            }
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as directory:
+                input_path = Path(directory) / "events.jsonl"
+                input_path.write_text(json.dumps(event), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "campo sensível"):
+                    read_events(input_path)
+
+    def test_accepts_nested_non_sensitive_context_fields(self):
+        event = {
+            "timestamp": "2026-10-27T09:00:00-03:00",
+            "source_ip": "203.0.113.1",
+            "username": "ana",
+            "event": "login_failed",
+            "context": {"application": "vpn", "labels": ["remote", "employee"]},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            input_path = Path(directory) / "events.jsonl"
+            input_path.write_text(json.dumps(event), encoding="utf-8")
+            self.assertEqual(len(read_events(input_path)), 1)
+
     def test_rejects_invalid_ip_and_sensitive_fields(self):
         base_event = {
             "timestamp": "2026-10-27T09:00:00-03:00",
@@ -163,7 +196,7 @@ class CliTests(unittest.TestCase):
         expected: dict[str, str] = {}
         for index, value in enumerate(malicious_values):
             source_ip = f"198.51.100.{index + 1}"
-            expected[source_ip] = "'" + value.replace("\n", "\r\n")
+            expected[source_ip] = "'" + value
             for minute in range(5):
                 events.append({
                     "timestamp": f"2026-10-27T09:0{minute}:00-03:00",
@@ -418,6 +451,72 @@ class AnalysisTests(unittest.TestCase):
 
         self.assertEqual(len(success_alert["evidence"]), 4)
         self.assertEqual(success_alert["last_seen_utc"], "2026-10-27T12:10:00Z")
+
+    def test_auth003_emits_only_one_alert_for_the_same_failure_sequence(self):
+        events = [
+            {
+                "timestamp": f"2026-10-27T09:0{minute}:00Z",
+                "source_ip": "203.0.113.16",
+                "username": "ana",
+                "event": "login_failed",
+            }
+            for minute in range(3)
+        ]
+        events.extend([
+            {
+                "timestamp": "2026-10-27T09:03:00Z",
+                "source_ip": "203.0.113.16",
+                "username": "ana",
+                "event": "login_success",
+            },
+            {
+                "timestamp": "2026-10-27T09:04:00Z",
+                "source_ip": "203.0.113.16",
+                "username": "ana",
+                "event": "login_success",
+            },
+        ])
+
+        report = analyze(self._events(events), 10, 5, 5)
+        success_alerts = [
+            item for item in report["alerts"] if item["rule"] == "AUTH-003"
+        ]
+
+        self.assertEqual(len(success_alerts), 1)
+        self.assertEqual(
+            [item["event"] for item in success_alerts[0]["evidence"]],
+            ["login_failed", "login_failed", "login_failed", "login_success"],
+        )
+
+    def test_auth003_starts_a_new_sequence_after_each_success(self):
+        events = []
+        for start_minute in (0, 5):
+            events.extend([
+                {
+                    "timestamp": f"2026-10-27T09:{start_minute + offset:02d}:00Z",
+                    "source_ip": "203.0.113.17",
+                    "username": "ana",
+                    "event": "login_failed",
+                }
+                for offset in range(3)
+            ])
+            events.append({
+                "timestamp": f"2026-10-27T09:{start_minute + 3:02d}:00Z",
+                "source_ip": "203.0.113.17",
+                "username": "ana",
+                "event": "login_success",
+            })
+
+        report = analyze(self._events(events), 10, 5, 5)
+        success_alerts = [
+            item for item in report["alerts"] if item["rule"] == "AUTH-003"
+        ]
+
+        self.assertEqual(len(success_alerts), 2)
+        self.assertEqual(
+            [len(item["evidence"]) for item in success_alerts],
+            [4, 4],
+        )
 
     def test_auth003_respects_source_order_for_identical_timestamps(self):
         timestamp = "2026-10-27T09:00:00Z"

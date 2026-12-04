@@ -1,7 +1,6 @@
 """Sentinela: analisador offline de logs de autenticação para estudos de Blue Team."""
 import argparse
 import csv
-from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -115,7 +114,7 @@ class DuplicateJsonKeyError(ValueError):
 
 
 RULESET_VERSION = "1.0"
-TOOL_VERSION = "0.2.0"
+TOOL_VERSION = "0.2.1"
 RULES: dict[str, RuleInfo] = {
     "AUTH-001": {
         "severity": "medium",
@@ -130,7 +129,11 @@ RULES: dict[str, RuleInfo] = {
     "AUTH-003": {
         "severity": "high",
         "description": "Login bem-sucedido após falhas recentes para a mesma conta e origem.",
-        "detection": "Falhas iguais ou acima de success_after_failures_threshold.",
+        "detection": (
+            "Um sucesso avalia as falhas recentes da sequência; se atingir "
+            "success_after_failures_threshold, gera um alerta. Todo sucesso "
+            "encerra a sequência e as falhas anteriores não são reutilizadas."
+        ),
     },
     "AUTH-004": {
         "severity": "variable",
@@ -161,6 +164,31 @@ def _reject_duplicate_json_keys(
             raise DuplicateJsonKeyError(key)
         result[key] = value
     return result
+
+
+def _find_sensitive_field(value: object) -> str | None:
+    """Find sensitive-looking keys recursively in JSON objects and arrays."""
+    sensitive_indicators = (
+        "password", "passwd", "secret", "token", "cookie",
+        "credential", "authorization", "bearer", "apikey",
+        "privatekey", "signingkey", "encryptionkey",
+    )
+    if isinstance(value, dict):
+        for key, nested_value in value.items():
+            normalized_key = "".join(
+                character for character in key.casefold() if character.isalnum()
+            )
+            if any(indicator in normalized_key for indicator in sensitive_indicators):
+                return key
+            nested_match = _find_sensitive_field(nested_value)
+            if nested_match is not None:
+                return nested_match
+    elif isinstance(value, list):
+        for nested_value in value:
+            nested_match = _find_sensitive_field(nested_value)
+            if nested_match is not None:
+                return nested_match
+    return None
 
 
 def _optional_text(item: dict[str, object], key: str, line: int) -> str | None:
@@ -210,18 +238,12 @@ def _parse_events(content: bytes) -> list[Event]:
                 "username e event."
             )
 
-        for key in item:
-            normalized_key = "".join(
-                character for character in key.casefold() if character.isalnum()
+        sensitive_field = _find_sensitive_field(item)
+        if sensitive_field is not None:
+            raise ValueError(
+                f"Linha {number}: remova o campo sensível "
+                f"{sensitive_field!r} dos logs."
             )
-            if any(indicator in normalized_key for indicator in (
-                "password", "passwd", "secret", "token", "cookie",
-                "credential", "authorization", "bearer", "apikey",
-                "privatekey", "signingkey", "encryptionkey",
-            )):
-                raise ValueError(
-                    f"Linha {number}: remova o campo sensível {key!r} dos logs."
-                )
 
         raw_event = item["event"]
         if raw_event == "login_failed":
@@ -499,32 +521,31 @@ def analyze(
             alerts.append(spray_alert)
 
     for principal, group in by_principal.items():
-        failure_events = [item for item in group if item["event"] == "login_failed"]
-        failure_times = [item["_time"] for item in failure_events]
-        for success in group:
-            if success["event"] != "login_success":
+        pending_failures: list[Event] = []
+        window = timedelta(minutes=minutes)
+        for item in group:
+            if item["event"] == "login_failed":
+                pending_failures.append(item)
                 continue
-            first_time = success["_time"] - timedelta(minutes=minutes)
-            first_index = bisect_left(failure_times, first_time)
-            last_index = bisect_right(failure_times, success["_time"])
+            if item["event"] != "login_success":
+                continue
+
+            first_time = item["_time"] - window
             recent_failures = [
-                failure
-                for failure in failure_events[first_index:last_index]
-                if (
-                    failure["_time"] < success["_time"]
-                    or (
-                        failure["_time"] == success["_time"]
-                        and failure["source_line"] < success["source_line"]
-                    )
-                )
+                failure for failure in pending_failures
+                if failure["_time"] >= first_time
             ]
             if len(recent_failures) >= success_after_failures_threshold:
-                evidence = recent_failures + [success]
+                evidence = recent_failures + [item]
                 alerts.append(alert(
                     "AUTH-003", "high", "Login após várias falhas", evidence,
                     f"Login bem-sucedido após {len(recent_failures)} falhas "
                     f"recentes em até {minutes} minutos.",
                 ))
+
+            # Um sucesso encerra a sequência, mesmo quando não atingiu o limiar.
+            # Falhas anteriores não podem sustentar alertas de sucessos futuros.
+            pending_failures.clear()
 
     for _, group in disabled_by_principal.items():
         for item in group:
