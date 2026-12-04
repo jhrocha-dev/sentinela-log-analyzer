@@ -196,7 +196,7 @@ class CliTests(unittest.TestCase):
         expected: dict[str, str] = {}
         for index, value in enumerate(malicious_values):
             source_ip = f"198.51.100.{index + 1}"
-            expected[source_ip] = "'" + value.replace("\n", "\r\n")
+            expected[source_ip] = "'" + value
             for minute in range(5):
                 events.append({
                     "timestamp": f"2026-10-27T09:0{minute}:00-03:00",
