@@ -1,7 +1,6 @@
 """Sentinela: analisador offline de logs de autenticação para estudos de Blue Team."""
 import argparse
 import csv
-from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -518,32 +517,31 @@ def analyze(
             alerts.append(spray_alert)
 
     for principal, group in by_principal.items():
-        failure_events = [item for item in group if item["event"] == "login_failed"]
-        failure_times = [item["_time"] for item in failure_events]
-        for success in group:
-            if success["event"] != "login_success":
+        pending_failures: list[Event] = []
+        window = timedelta(minutes=minutes)
+        for item in group:
+            if item["event"] == "login_failed":
+                pending_failures.append(item)
                 continue
-            first_time = success["_time"] - timedelta(minutes=minutes)
-            first_index = bisect_left(failure_times, first_time)
-            last_index = bisect_right(failure_times, success["_time"])
+            if item["event"] != "login_success":
+                continue
+
+            first_time = item["_time"] - window
             recent_failures = [
-                failure
-                for failure in failure_events[first_index:last_index]
-                if (
-                    failure["_time"] < success["_time"]
-                    or (
-                        failure["_time"] == success["_time"]
-                        and failure["source_line"] < success["source_line"]
-                    )
-                )
+                failure for failure in pending_failures
+                if failure["_time"] >= first_time
             ]
             if len(recent_failures) >= success_after_failures_threshold:
-                evidence = recent_failures + [success]
+                evidence = recent_failures + [item]
                 alerts.append(alert(
                     "AUTH-003", "high", "Login após várias falhas", evidence,
                     f"Login bem-sucedido após {len(recent_failures)} falhas "
                     f"recentes em até {minutes} minutos.",
                 ))
+
+            # Um sucesso encerra a sequência, mesmo quando não atingiu o limiar.
+            # Falhas anteriores não podem sustentar alertas de sucessos futuros.
+            pending_failures.clear()
 
     for _, group in disabled_by_principal.items():
         for item in group:
