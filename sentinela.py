@@ -115,7 +115,7 @@ class DuplicateJsonKeyError(ValueError):
 
 
 RULESET_VERSION = "1.0"
-TOOL_VERSION = "0.2.0"
+TOOL_VERSION = "0.2.1"
 RULES: dict[str, RuleInfo] = {
     "AUTH-001": {
         "severity": "medium",
@@ -161,6 +161,31 @@ def _reject_duplicate_json_keys(
             raise DuplicateJsonKeyError(key)
         result[key] = value
     return result
+
+
+def _find_sensitive_field(value: object) -> str | None:
+    """Find sensitive-looking keys recursively in JSON objects and arrays."""
+    sensitive_indicators = (
+        "password", "passwd", "secret", "token", "cookie",
+        "credential", "authorization", "bearer", "apikey",
+        "privatekey", "signingkey", "encryptionkey",
+    )
+    if isinstance(value, dict):
+        for key, nested_value in value.items():
+            normalized_key = "".join(
+                character for character in key.casefold() if character.isalnum()
+            )
+            if any(indicator in normalized_key for indicator in sensitive_indicators):
+                return key
+            nested_match = _find_sensitive_field(nested_value)
+            if nested_match is not None:
+                return nested_match
+    elif isinstance(value, list):
+        for nested_value in value:
+            nested_match = _find_sensitive_field(nested_value)
+            if nested_match is not None:
+                return nested_match
+    return None
 
 
 def _optional_text(item: dict[str, object], key: str, line: int) -> str | None:
@@ -210,18 +235,12 @@ def _parse_events(content: bytes) -> list[Event]:
                 "username e event."
             )
 
-        for key in item:
-            normalized_key = "".join(
-                character for character in key.casefold() if character.isalnum()
+        sensitive_field = _find_sensitive_field(item)
+        if sensitive_field is not None:
+            raise ValueError(
+                f"Linha {number}: remova o campo sensível "
+                f"{sensitive_field!r} dos logs."
             )
-            if any(indicator in normalized_key for indicator in (
-                "password", "passwd", "secret", "token", "cookie",
-                "credential", "authorization", "bearer", "apikey",
-                "privatekey", "signingkey", "encryptionkey",
-            )):
-                raise ValueError(
-                    f"Linha {number}: remova o campo sensível {key!r} dos logs."
-                )
 
         raw_event = item["event"]
         if raw_event == "login_failed":
