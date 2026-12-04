@@ -452,6 +452,72 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(len(success_alert["evidence"]), 4)
         self.assertEqual(success_alert["last_seen_utc"], "2026-10-27T12:10:00Z")
 
+    def test_auth003_emits_only_one_alert_for_the_same_failure_sequence(self):
+        events = [
+            {
+                "timestamp": f"2026-10-27T09:0{minute}:00Z",
+                "source_ip": "203.0.113.16",
+                "username": "ana",
+                "event": "login_failed",
+            }
+            for minute in range(3)
+        ]
+        events.extend([
+            {
+                "timestamp": "2026-10-27T09:03:00Z",
+                "source_ip": "203.0.113.16",
+                "username": "ana",
+                "event": "login_success",
+            },
+            {
+                "timestamp": "2026-10-27T09:04:00Z",
+                "source_ip": "203.0.113.16",
+                "username": "ana",
+                "event": "login_success",
+            },
+        ])
+
+        report = analyze(self._events(events), 10, 5, 5)
+        success_alerts = [
+            item for item in report["alerts"] if item["rule"] == "AUTH-003"
+        ]
+
+        self.assertEqual(len(success_alerts), 1)
+        self.assertEqual(
+            [item["event"] for item in success_alerts[0]["evidence"]],
+            ["login_failed", "login_failed", "login_failed", "login_success"],
+        )
+
+    def test_auth003_starts_a_new_sequence_after_each_success(self):
+        events = []
+        for start_minute in (0, 5):
+            events.extend([
+                {
+                    "timestamp": f"2026-10-27T09:{start_minute + offset:02d}:00Z",
+                    "source_ip": "203.0.113.17",
+                    "username": "ana",
+                    "event": "login_failed",
+                }
+                for offset in range(3)
+            ])
+            events.append({
+                "timestamp": f"2026-10-27T09:{start_minute + 3:02d}:00Z",
+                "source_ip": "203.0.113.17",
+                "username": "ana",
+                "event": "login_success",
+            })
+
+        report = analyze(self._events(events), 10, 5, 5)
+        success_alerts = [
+            item for item in report["alerts"] if item["rule"] == "AUTH-003"
+        ]
+
+        self.assertEqual(len(success_alerts), 2)
+        self.assertEqual(
+            [len(item["evidence"]) for item in success_alerts],
+            [4, 4],
+        )
+
     def test_auth003_respects_source_order_for_identical_timestamps(self):
         timestamp = "2026-10-27T09:00:00Z"
         failures = [{
