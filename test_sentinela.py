@@ -69,6 +69,39 @@ class ReadEventsTests(unittest.TestCase):
         self.assertEqual(event["event_id"], "auth-123")
         self.assertEqual(event["system"], "vpn")
 
+    def test_rejects_sensitive_fields_nested_in_objects_and_arrays(self):
+        sensitive_payloads = (
+            {"context": {"accessToken": "do-not-log"}},
+            {"metadata": [{"auth": {"private_key": "do-not-log"}}]},
+            {"events": [{"details": {"passwordHash": "do-not-log"}}]},
+        )
+        for payload in sensitive_payloads:
+            event = {
+                "timestamp": "2026-10-27T09:00:00-03:00",
+                "source_ip": "203.0.113.1",
+                "username": "ana",
+                "event": "login_failed",
+                **payload,
+            }
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as directory:
+                input_path = Path(directory) / "events.jsonl"
+                input_path.write_text(json.dumps(event), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "campo sensível"):
+                    read_events(input_path)
+
+    def test_accepts_nested_non_sensitive_context_fields(self):
+        event = {
+            "timestamp": "2026-10-27T09:00:00-03:00",
+            "source_ip": "203.0.113.1",
+            "username": "ana",
+            "event": "login_failed",
+            "context": {"application": "vpn", "labels": ["remote", "employee"]},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            input_path = Path(directory) / "events.jsonl"
+            input_path.write_text(json.dumps(event), encoding="utf-8")
+            self.assertEqual(len(read_events(input_path)), 1)
+
     def test_rejects_invalid_ip_and_sensitive_fields(self):
         base_event = {
             "timestamp": "2026-10-27T09:00:00-03:00",
