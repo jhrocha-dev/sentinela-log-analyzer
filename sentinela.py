@@ -129,7 +129,11 @@ RULES: dict[str, RuleInfo] = {
     "AUTH-003": {
         "severity": "high",
         "description": "Login bem-sucedido após falhas recentes para a mesma conta e origem.",
-        "detection": "Falhas iguais ou acima de success_after_failures_threshold.",
+        "detection": (
+            "Um sucesso avalia as falhas recentes da sequência; se atingir "
+            "success_after_failures_threshold, gera um alerta. Todo sucesso "
+            "encerra a sequência e as falhas anteriores não são reutilizadas."
+        ),
     },
     "AUTH-004": {
         "severity": "variable",
