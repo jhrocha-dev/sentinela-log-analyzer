@@ -4,15 +4,40 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sentinela-log-analyzer"
-version = "0.2.0"
+version = "0.4.0"
 description = "Analisador offline de eventos de autenticação para estudos de Blue Team"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = []
 
+[project.optional-dependencies]
+dev = ["mypy>=1.10", "ruff>=0.5"]
+
 [project.scripts]
 sentinela = "sentinela:main"
 
 [tool.setuptools]
 py-modules = ["sentinela"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+files = ["sentinela.py", "test_sentinela.py"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "S", "PL", "SIM", "RUF"]
+ignore = [
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR2004",
+    # Texto em português usa acentos e travessões de propósito.
+    "RUF001", "RUF002", "RUF003",
+    # datetime.UTC não existe no Python 3.10.
+    "UP017",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"test_sentinela.py" = ["S101", "S311", "SIM117", "E501"]
