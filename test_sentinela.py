@@ -783,14 +783,14 @@ class RobustnessTests(unittest.TestCase):
                 self.assertNotIn("Traceback", stderr)
 
     def test_unexpected_exception_has_no_traceback(self) -> None:
-        with patch("sentinela.analyze", side_effect=RuntimeError("boom")):
+        with patch("sentinela.cli.analyze", side_effect=RuntimeError("boom")):
             code, _, stderr = _run_cli("--input", str(SAMPLE_EVENTS))
         self.assertEqual(code, 3)
         self.assertIn("Erro inesperado (RuntimeError)", stderr)
         self.assertNotIn("Traceback", stderr)
 
     def test_keyboard_interrupt(self) -> None:
-        with patch("sentinela.analyze", side_effect=KeyboardInterrupt):
+        with patch("sentinela.cli.analyze", side_effect=KeyboardInterrupt):
             code, _, _ = _run_cli("--input", str(SAMPLE_EVENTS))
         self.assertEqual(code, 130)
 
@@ -927,7 +927,7 @@ class OutputSafetyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output_path = Path(directory) / "report.json"
             output_path.write_text("relatório anterior", encoding="utf-8")
-            with patch("sentinela.os.replace", side_effect=OSError("disco cheio")):
+            with patch("sentinela.output.os.replace", side_effect=OSError("disco cheio")):
                 code, _, stderr = _run_cli(
                     "--input", str(SAMPLE_EVENTS),
                     "--output", str(output_path), "--force",

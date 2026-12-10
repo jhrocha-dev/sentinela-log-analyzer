@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Instalar ferramentas de verificação
+      - name: Instalar o pacote e as ferramentas de verificação
         run: python -m pip install ".[dev]"
       - name: Testes
         run: python -m unittest -v
@@ -28,3 +28,5 @@ jobs:
         run: python -m mypy
       - name: Lint (ruff)
         run: python -m ruff check .
+      - name: Comando instalado funciona
+        run: sentinela --input sample_auth_events.jsonl --fail-on critical

@@ -1,0 +1,25 @@
+{
+  "settings": {
+    "window_minutes": 10,
+    "failure_threshold": 5,
+    "spray_threshold": 5,
+    "ipv6_prefix": 64,
+    "max_evidence": 200
+  },
+  "suppressions": [
+    {
+      "id": "scanner-vulnerabilidades",
+      "reason": "Scanner autorizado pela equipe de segurança (chamado SEC-1234).",
+      "rules": ["AUTH-001", "AUTH-002"],
+      "source_networks": ["198.51.100.0/28"],
+      "expires": "2027-06-30"
+    },
+    {
+      "id": "conta-monitoramento",
+      "reason": "Conta de teste sintético do monitoramento; falha por desenho.",
+      "rules": ["AUTH-001"],
+      "usernames": ["svc-synthetic"],
+      "systems": ["vpn"]
+    }
+  ]
+}
